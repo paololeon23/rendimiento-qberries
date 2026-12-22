@@ -1,0 +1,5 @@
+.tmp-xlsx-load/
+.tmp-semana/
+historial-in/entrada/
+historial-in/**/*.xlsx
+historial-in/**/*.xlsm
