@@ -2,67 +2,34 @@
   const $ = (id) => document.getElementById(id);
   const state = {
     bloque: 'all',
-    view: 'consulta',
-    dni: '',
     localDni: '',
-    localReady: true,
-    consultaDias: null,
     localDias: null,
-    datesView: 'consulta',
-    version: 0,
-    knownDias: [],
-    newDias: [],
     uploading: false,
-    versionPoll: true,
-    lastPersonStats: null,
     localLastPersonStats: null,
     cargaDias: [],
-    versionInfo: null
+    dniLista: [],
+    dniArchivo: '',
+    paramDnis: [],
+    paramNombres: {},
+    paramInfo: {},
+    usandoParametros: false,
+    calMonth: '',
+    downloadDia: '',
+    searchDia: '',
+    loteBusqueda: '',
+    lotePagina: 1
   };
 
-  const scopes = {
-    consulta: {
-      hero: 'dniHero',
-      num: 'dniHeroNumber',
-      name: 'dniHeroName',
-      meta: 'dniHeroMeta',
-      input: 'dniInput',
-      result: 'result',
-      empty: 'emptyState',
-      dates: 'datesSummary',
-      dniKey: 'dni',
-      statsKey: 'lastPersonStats',
-      diasKey: 'consultaDias',
-      emptyName: 'Ingrese un DNI para consultar'
-    },
-    local: {
-      hero: 'localDniHero',
-      num: 'localDniHeroNumber',
-      name: 'localDniHeroName',
-      meta: 'localDniHeroMeta',
-      input: 'localDniInput',
-      result: 'localResult',
-      empty: 'localEmptyState',
-      dates: 'localDatesSummary',
-      dniKey: 'localDni',
-      statsKey: 'localLastPersonStats',
-      diasKey: 'localDias',
-      emptyName: 'Ingrese un DNI para buscar rápido'
-    }
+  const LOTE_PAGE = 25;
+
+  const localScope = {
+    hero: 'localDniHero',
+    num: 'localDniHeroNumber',
+    name: 'localDniHeroName',
+    meta: 'localDniHeroMeta',
+    input: 'localDniInput',
+    emptyName: 'Ingrese un DNI para buscar rápido'
   };
-
-  function scopeOf(name) {
-    return scopes[name] || scopes.consulta;
-  }
-
-  function diasOf(name) {
-    return name === 'local' ? state.localDias : state.consultaDias;
-  }
-
-  function setDiasOf(name, value) {
-    if (name === 'local') state.localDias = value;
-    else state.consultaDias = value;
-  }
 
   function normDias(raw) {
     const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
@@ -77,30 +44,25 @@
     return out.sort();
   }
 
-  function fechasDisponibles(name) {
+  function fechasDisponibles() {
     const hist = H();
     const all = hist ? hist.fechasBloque() : [];
-    if (name !== 'local') return all;
     const allow = new Set(state.cargaDias || []);
     if (!allow.size) return [];
     return all.filter((f) => allow.has(f));
   }
 
-  function applyDias(name) {
+  function applyDias() {
     const hist = H();
     if (!hist) return;
-    if (name === 'local') {
-      const available = fechasDisponibles('local');
-      if (!available.length) {
-        hist.setDiasSel([]);
-        return;
-      }
-      const picked = diasOf('local');
-      const sel = picked && picked.length ? picked.filter((f) => available.includes(f)) : available;
-      hist.setDiasSel(sel.length ? sel : available);
+    const available = fechasDisponibles();
+    if (!available.length) {
+      hist.setDiasSel([]);
       return;
     }
-    hist.setDiasSel(diasOf(name));
+    const picked = state.localDias;
+    const sel = picked && picked.length ? picked.filter((f) => available.includes(f)) : available;
+    hist.setDiasSel(sel.length ? sel : available);
   }
 
   function H() {
@@ -110,6 +72,24 @@
   function fmtNum(n) {
     const x = Number(n) || 0;
     return x % 1 === 0 ? String(x) : x.toFixed(1);
+  }
+
+  function categoriaDe(promedio) {
+    const n = Number(promedio) || 0;
+    if (n >= 65) return { code: 'A', label: 'A-MUY BUENO' };
+    if (n >= 54) return { code: 'B', label: 'B-BUENO' };
+    if (n >= 43) return { code: 'C', label: 'C-REGULAR' };
+    if (n >= 32) return { code: 'D', label: 'D-MALO' };
+    return { code: 'E', label: 'E-MUY MALO' };
+  }
+
+  function renderEscala(promedio) {
+    const body = $('escalaBody');
+    if (!body) return;
+    const cat = promedio == null || promedio === '' ? null : categoriaDe(promedio);
+    body.querySelectorAll('tr').forEach((row) => {
+      row.classList.toggle('is-on', !!(cat && row.getAttribute('data-cat') === cat.code));
+    });
   }
 
   function showToast(msg) {
@@ -137,6 +117,51 @@
       datesEl.textContent =
         'Desde ' + (desde ? fmtFechaLarga(desde) : '—') + ' hasta ' + (hasta ? fmtFechaLarga(hasta) : '—');
     }
+    renderCargaResumen();
+  }
+
+  function renderCargaResumen() {
+    const diasEl = $('cargaResumenDias');
+    const personasEl = $('cargaResumenPersonas');
+    const bloqueEl = $('cargaResumenBloque');
+    const jarrasEl = $('cargaResumenJarras');
+    const archivosEl = $('cargaResumenArchivos');
+    const formatoEl = $('cargaResumenFormato');
+    if (!diasEl && !personasEl && !bloqueEl) return;
+    const hist = H();
+    const diasCarga = state.cargaDias || [];
+    const dias = diasCarga.length;
+    let personas = 0;
+    let jarras = 0;
+    let licapaI = false;
+    let licapaII = false;
+    if (hist && dias) {
+      Object.keys(hist.byDni || {}).forEach((dni) => {
+        const diasPersona = (hist.byDni[dni] && hist.byDni[dni].dias) || {};
+        let visto = false;
+        diasCarga.forEach((fecha) => {
+          const raw = diasPersona[fecha];
+          const rec = raw && hist.diaEnBloque(raw) ? raw : null;
+          if (!rec) return;
+          visto = true;
+          jarras += Number(rec.jarras) || 0;
+          const bloque = hist.bloqueDe(rec.huerto, rec.variedad) || rec.bloque;
+          if (bloque === 'i') licapaI = true;
+          if (bloque === 'ii') licapaII = true;
+        });
+        if (visto) personas += 1;
+      });
+    }
+    const nombre = (($('excelFileName') && $('excelFileName').textContent) || '').trim();
+    const archivos = !nombre || nombre === 'Ningún archivo' ? 0 : nombre.split(' + ').filter(Boolean).length;
+    if (diasEl) diasEl.textContent = dias ? String(dias) : '—';
+    if (personasEl) personasEl.textContent = dias ? String(personas) : '—';
+    if (bloqueEl) {
+      bloqueEl.textContent = licapaI && licapaII ? 'Licapa I y II' : licapaI ? 'Licapa I' : licapaII ? 'Licapa II' : dias ? 'Sin datos' : '—';
+    }
+    if (jarrasEl) jarrasEl.textContent = dias ? fmtNum(jarras) : '—';
+    if (archivosEl) archivosEl.textContent = archivos ? String(archivos) : '—';
+    if (formatoEl) formatoEl.textContent = dias ? 'Correcto' : '—';
   }
 
   function applyCargaFechas(info, resetSel) {
@@ -151,32 +176,466 @@
     state.cargaDias = dias;
     if (resetSel) state.localDias = null;
     renderCargaInfo(info || {});
+    renderCalendar();
   }
 
-  function setUploadLoading(on, fileName) {
+  function mesesCarga() {
+    const months = [];
+    const seen = Object.create(null);
+    (state.cargaDias || []).forEach((iso) => {
+      const key = String(iso || '').slice(0, 7);
+      if (!key || seen[key]) return;
+      seen[key] = 1;
+      months.push(key);
+    });
+    return months;
+  }
+
+  function diaCalendarioElegido() {
+    return state.localDias && state.localDias.length === 1 ? state.localDias[0] : '';
+  }
+
+  function renderCalendar() {
+    const wrap = $('cargaCalendar');
+    if (!wrap) return;
+    const dias = state.cargaDias || [];
+    if (!dias.length) {
+      state.calMonth = '';
+      wrap.innerHTML = '<p class="muted">Cargue un Excel para pintar los días.</p>';
+      return;
+    }
+    const have = new Set(dias);
+    const months = mesesCarga();
+    const elegido = diaCalendarioElegido();
+    if (months.indexOf(state.calMonth) < 0) {
+      state.calMonth = (elegido && elegido.slice(0, 7)) || months[months.length - 1];
+    }
+    const key = state.calMonth;
+    const year = Number(key.slice(0, 4));
+    const month = Number(key.slice(5, 7));
+    const first = new Date(year, month - 1, 1);
+    const start = (first.getDay() + 6) % 7;
+    const lastDate = new Date(year, month, 0).getDate();
+    const title = first.toLocaleDateString('es-PE', { month: 'long', year: 'numeric' });
+    const monthIndex = months.indexOf(key);
+    const week = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+    let cells = '';
+    for (let i = 0; i < start; i++) cells += '<span class="cal-day is-pad"></span>';
+    for (let day = 1; day <= lastDate; day++) {
+      const iso =
+        year +
+        '-' +
+        String(month).padStart(2, '0') +
+        '-' +
+        String(day).padStart(2, '0');
+      const on = have.has(iso);
+      const sel = on && elegido === iso;
+      cells +=
+        '<button type="button" class="cal-day' +
+        (on ? ' has-data' : '') +
+        (sel ? ' is-selected' : '') +
+        '" data-cal-dia="' +
+        iso +
+        '"' +
+        (on ? '' : ' disabled') +
+        '>' +
+        day +
+        '</button>';
+    }
+    wrap.innerHTML =
+      '<div class="cal-nav">' +
+      '<button type="button" class="cal-nav-btn" data-cal-move="-1" aria-label="Mes anterior"' +
+      (monthIndex <= 0 ? ' disabled' : '') +
+      '>‹</button>' +
+      '<p class="cal-month-title">' +
+      title +
+      '</p>' +
+      '<button type="button" class="cal-nav-btn" data-cal-move="1" aria-label="Mes siguiente"' +
+      (monthIndex >= months.length - 1 ? ' disabled' : '') +
+      '>›</button>' +
+      '</div>' +
+      '<div class="cal-week">' +
+      week.map((d) => '<span>' + d + '</span>').join('') +
+      '</div>' +
+      '<div class="cal-grid">' +
+      cells +
+      '</div>' +
+      '<p class="cal-legend">' +
+      dias.length +
+      ' día' +
+      (dias.length === 1 ? '' : 's') +
+      ' con data</p>' +
+      '<button type="button" class="cal-download" id="calDownloadBtn">Descargar data de ese día</button>';
+  }
+
+  function moverMesCalendario(step) {
+    const months = mesesCarga();
+    const index = months.indexOf(state.calMonth);
+    const next = months[index + step];
+    if (!next) return;
+    state.calMonth = next;
+    renderCalendar();
+  }
+
+  function nombreLista(person) {
+    if (!person) return '';
+    const nom = String(person.nombres || '').trim();
+    const ape = String(person.apellidos || '').trim();
+    if (nom || ape) return [nom, ape].filter(Boolean).join(' - ');
+    return person.nombre || '';
+  }
+
+  function dnisDeCarga() {
+    const hist = H();
+    if (!hist || !hist.byDni) return [];
+    if (!(state.cargaDias || []).length) return [];
+    applyDias();
+    const dias = hist.fechasActivas().slice();
+    const out = [];
+    Object.keys(hist.byDni).forEach((dni) => {
+      const person = hist.byDni[dni];
+      const hit = dias.some((fecha) => {
+        const raw = person && person.dias && person.dias[fecha];
+        return raw && hist.diaEnBloque(raw);
+      });
+      if (hit) out.push((person && person.dni) || dni);
+    });
+    return out;
+  }
+
+  function listaMasiva() {
+    if (state.dniLista.length) return state.dniLista;
+    return dnisDeCarga();
+  }
+
+  function paramDe(dni) {
+    return state.paramInfo[dni] || null;
+  }
+
+  function nombreMasivo(person, dni) {
+    if (person) return nombreLista(person);
+    const info = paramDe(dni);
+    return (info && info.nombre) || state.paramNombres[dni] || 'No está en la carga';
+  }
+
+  function canonParamDni(raw) {
+    let ci = String(raw == null ? '' : raw).replace(/\D/g, '');
+    if (ci.length < 7) return '';
+    if (ci.length > 8) ci = ci.slice(-8);
+    if (ci.length < 8) ci = ci.padStart(8, '0');
+    return ci;
+  }
+
+  async function asegurarParametros() {
+    if (state.paramDnis.length) return state.paramDnis;
+    const res = await fetch('parametros_rendimientos_cosecha_2026.json.txt');
+    if (!res.ok) throw new Error('No se pudo leer el archivo de parámetros');
+    const data = await res.json();
+    const hojas = (data && data.hojas) || [];
+    const hoja = hojas.find((item) => item && item.nombre === 'PERSONAL');
+    const filas = (hoja && hoja.filas) || [];
+    const seen = Object.create(null);
+    const dnis = [];
+    const nombres = {};
+    const info = {};
+    filas.forEach((row, index) => {
+      if (!row || index === 0) return;
+      const celdas = row.celdas || {};
+      const dni = canonParamDni(celdas.A);
+      if (!dni || seen[dni]) return;
+      seen[dni] = 1;
+      dnis.push(dni);
+      const nombre = String(celdas.B || '').trim();
+      nombres[dni] = nombre;
+      info[dni] = {
+        nombre: nombre,
+        cargo: String(celdas.C || '').trim(),
+        estado: String(celdas.I || '').trim()
+      };
+    });
+    if (!dnis.length) throw new Error('El archivo de parámetros no trae DNI');
+    state.paramDnis = dnis;
+    state.paramNombres = nombres;
+    state.paramInfo = info;
+    return dnis;
+  }
+
+  async function activarListaMasiva() {
+    try {
+      await asegurarParametros();
+    } catch (_) {}
+    if (state.dniLista.length) return state.dniLista;
+    state.usandoParametros = false;
+    return dnisDeCarga();
+  }
+
+  function celdasParametro(dni) {
+    const info = paramDe(dni) || {};
+    return {
+      cargo: info.cargo || '',
+      estado: info.estado || ''
+    };
+  }
+
+  function filasDniLote() {
+    const hist = H();
+    const lista = listaMasiva();
+    if (!hist || !lista.length) return { dias: [], rows: [], faltan: 0 };
+    applyDias();
+    const dias = hist.fechasActivas().slice().sort();
+    const rows = [];
+    let faltan = 0;
+    dias.forEach((fecha) => {
+      lista.forEach((dni) => {
+        const person = hist.get(dni);
+        const raw = person && person.dias && person.dias[fecha];
+        const rec = raw && hist.diaEnBloque(raw) ? raw : null;
+        if (!rec) {
+          faltan += 1;
+          const paramFalta = celdasParametro(dni);
+          rows.push({
+            fecha: fecha,
+            ci: dni,
+            nombre: nombreMasivo(person, dni),
+            cargo: paramFalta.cargo,
+            estado: paramFalta.estado,
+            huerto: '',
+            variedad: '',
+            jarras: 0,
+            falta: true
+          });
+          return;
+        }
+        const paramOk = celdasParametro(dni);
+        rows.push({
+          fecha: fecha,
+          ci: person.dni || dni,
+          nombre: nombreLista(person) || nombreMasivo(person, dni),
+          cargo: paramOk.cargo,
+          estado: paramOk.estado,
+          huerto: rec.huerto || '',
+          variedad: rec.variedad || '',
+          jarras: Number(rec.jarras) || 0,
+          falta: false
+        });
+      });
+    });
+    return { dias: dias, rows: rows, faltan: faltan };
+  }
+
+  function filaLoteHtml(row) {
+    const jarras = Math.max(0, Math.round(Number(row.jarras) || 0));
+    return (
+      '<tr' +
+      (row.falta ? ' class="is-miss"' : '') +
+      '>' +
+      '<td>' +
+      fmtFechaLarga(row.fecha) +
+      '</td>' +
+      '<td class="mono">' +
+      escapeHtml(row.ci) +
+      '</td>' +
+      '<td>' +
+      escapeHtml(row.nombre || '—') +
+      '</td>' +
+      '<td>' +
+      escapeHtml(row.cargo || '—') +
+      '</td>' +
+      '<td>' +
+      escapeHtml(row.estado || '—') +
+      '</td>' +
+      '<td>' +
+      escapeHtml(row.huerto || '—') +
+      '</td>' +
+      '<td>' +
+      escapeHtml(row.variedad || '—') +
+      '</td>' +
+      '<td class="num">' +
+      jarras +
+      '</td>' +
+      '</tr>'
+    );
+  }
+
+  function filasLoteFiltradas() {
+    const data = filasDniLote();
+    const raw = state.loteBusqueda || '';
+    const q = foldBusqueda(raw);
+    const digits = String(raw).replace(/\D/g, '');
+    const rows = data.rows.filter((row) => {
+      if (!q) return true;
+      const ci = String(row.ci || '');
+      const nombre = String(row.nombre || '');
+      return (
+        foldBusqueda(ci).indexOf(q) >= 0 ||
+        foldBusqueda(nombre).indexOf(q) >= 0 ||
+        (digits && ci.replace(/\D/g, '').indexOf(digits) >= 0)
+      );
+    });
+    const total = rows.reduce((s, row) => s + Math.max(0, Math.round(Number(row.jarras) || 0)), 0);
+    return { data: data, rows: rows, total: total };
+  }
+
+  function pintarLote() {
+    const body = document.querySelector('#dniLoteResult tbody');
+    const foot = document.querySelector('#dniLoteResult tfoot td.num');
+    const pager = $('lotePager');
+    const empty = $('loteBuscarVacio');
+    if (!body) return;
+    const pack = filasLoteFiltradas();
+    const pages = Math.max(1, Math.ceil(pack.rows.length / LOTE_PAGE) || 1);
+    if (state.lotePagina > pages) state.lotePagina = pages;
+    if (state.lotePagina < 1) state.lotePagina = 1;
+    const start = (state.lotePagina - 1) * LOTE_PAGE;
+    const slice = pack.rows.slice(start, start + LOTE_PAGE);
+    body.innerHTML = slice.map(filaLoteHtml).join('') || '<tr><td colspan="8" class="empty-row">No hay días para mostrar</td></tr>';
+    if (foot) foot.textContent = String(pack.total);
+    if (empty) empty.hidden = !state.loteBusqueda || pack.rows.length > 0;
+    if (pager) {
+      const from = pack.rows.length ? start + 1 : 0;
+      const to = start + slice.length;
+      pager.innerHTML =
+        '<button type="button" class="lote-page-btn" data-lote-page="prev"' +
+        (state.lotePagina <= 1 ? ' disabled' : '') +
+        '>Anterior</button>' +
+        '<span>Página ' +
+        state.lotePagina +
+        ' de ' +
+        pages +
+        ' · ' +
+        from +
+        '-' +
+        to +
+        ' de ' +
+        pack.rows.length +
+        '</span>' +
+        '<button type="button" class="lote-page-btn" data-lote-page="next"' +
+        (state.lotePagina >= pages ? ' disabled' : '') +
+        '>Siguiente</button>';
+    }
+  }
+
+  function renderDniLote() {
+    const box = $('dniLoteResult');
+    const nameEl = $('dniFileName');
+    const lista = listaMasiva();
+    if (nameEl) {
+      nameEl.textContent = state.dniArchivo || 'Ningún archivo';
+    }
+    const estado = $('dniCargaEstado');
+    const leidosEl = $('dniResumenLeidos');
+    const encontradosEl = $('dniResumenEncontrados');
+    const sinEl = $('dniResumenSin');
+    const jarrasEl = $('dniResumenJarras');
+    const diasEl = $('dniResumenDias');
+    const pedidoEl = $('dniResumenPedido');
+    const totalLista = lista.length;
+    const diasCarga = state.cargaDias || [];
+    let encontrados = 0;
+    let jarrasLista = 0;
+    if (totalLista && diasCarga.length) {
+      const hist = H();
+      lista.forEach((dni) => {
+        const person = hist && hist.get(dni);
+        let tiene = false;
+        diasCarga.forEach((fecha) => {
+          const raw = person && person.dias && person.dias[fecha];
+          const rec = raw && hist.diaEnBloque(raw) ? raw : null;
+          if (!rec) return;
+          tiene = true;
+          jarrasLista += Number(rec.jarras) || 0;
+        });
+        if (tiene) encontrados += 1;
+      });
+    }
+    const listo = totalLista && diasCarga.length;
+    if (leidosEl) leidosEl.textContent = totalLista ? String(totalLista) : '—';
+    if (encontradosEl) encontradosEl.textContent = listo ? String(encontrados) : '—';
+    if (sinEl) sinEl.textContent = listo ? String(totalLista - encontrados) : '—';
+    if (jarrasEl) jarrasEl.textContent = listo ? fmtNum(jarrasLista) : '—';
+    if (diasEl) diasEl.textContent = diasCarga.length ? String(diasCarga.length) : '—';
+    if (pedidoEl) pedidoEl.textContent = totalLista ? (state.dniLista.length ? 'Lista DNI' : 'Importado') : '—';
+    if (estado) {
+      estado.textContent = state.dniLista.length
+        ? state.dniLista.length + ' DNI leídos de ' + (state.dniArchivo || 'la lista')
+        : totalLista
+          ? totalLista + ' personas del Excel de producción'
+          : 'Cargue el Excel de producción para ver nombres y jarras.';
+    }
+    if (!box) return;
+    const panel = $('dniLotePanel');
+    if (!lista.length) {
+      box.hidden = true;
+      box.innerHTML = '';
+      if (panel) panel.hidden = true;
+      return;
+    }
+    if (panel) panel.hidden = false;
+    if (!(state.cargaDias || []).length) {
+      box.hidden = false;
+      box.innerHTML = '<p class="muted">Primero cargue el Excel de producción. Después vuelva a subir la lista de DNI.</p>';
+      return;
+    }
+    const data = filasDniLote();
+    state.lotePagina = 1;
+    box.hidden = false;
+    box.innerHTML =
+      '<div class="table-caption-bar"><span>' +
+      lista.length +
+      (state.dniLista.length ? ' DNI · ' : ' personas · ') +
+      (data.dias.length > 1 ? data.dias.length + ' días en orden' : fmtFechaLarga(data.dias[0] || '')) +
+      '</span><div class="lote-tools"><label class="lote-search"><span class="visually-hidden">Buscar CI o nombres</span><input id="loteBuscar" type="search" placeholder="Buscar CI o nombres" autocomplete="off" value="' +
+      escapeHtml(state.loteBusqueda || '') +
+      '" /></label><button type="button" class="primary table-export btn-export-lote">Descargar Excel</button></div></div>' +
+      '<div class="table-wrap"><table class="data-table lote-table"><thead><tr>' +
+      '<th scope="col">Fecha</th>' +
+      '<th scope="col">CI</th>' +
+      '<th scope="col">Nombres - Apellidos</th>' +
+      '<th scope="col">Cargo</th>' +
+      '<th scope="col">Estado</th>' +
+      '<th scope="col">Huerto</th>' +
+      '<th scope="col">Variedad</th>' +
+      '<th scope="col">Cantidad jarras</th>' +
+      '</tr></thead><tbody></tbody><tfoot><tr><th scope="row" colspan="7">Totales</th><td class="num">0</td></tr></tfoot></table></div>' +
+      '<div class="lote-pager" id="lotePager"></div>' +
+      '<p class="muted" id="loteBuscarVacio" hidden>No hay CI o nombres con esa búsqueda.</p>';
+    pintarLote();
+  }
+
+  function foldBusqueda(s) {
+    return String(s || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  }
+
+  function filtrarLote() {
+    const input = $('loteBuscar');
+    state.loteBusqueda = input ? input.value : state.loteBusqueda || '';
+    state.lotePagina = 1;
+    pintarLote();
+  }
+
+  function setUploadLoading(on, fileName, keepDates) {
     const box = $('uploadLoading');
     const text = $('uploadLoadingText');
     const btn = $('excelPickBtn');
+    const dniBtn = $('dniPickBtn');
+    const excelClear = $('excelClearBtn');
+    const dniClear = $('dniClearBtn');
     const datesEl = $('excelFileDates');
-    const empty = $('localEmptyState');
     if (box) box.hidden = !on;
     if (btn) btn.disabled = !!on;
+    if (dniBtn) dniBtn.disabled = !!on;
+    if (excelClear) excelClear.disabled = !!on;
+    if (dniClear) dniClear.disabled = !!on;
     if (text) {
       text.textContent = fileName
         ? 'Cargando ' + fileName + '. Si trae varios días, espere a que termine.'
         : 'Leyendo el Excel. Si trae varios días, espere a que termine.';
     }
-    if (on && datesEl) datesEl.textContent = 'Cargando...';
-    if (empty) {
-      if (on) {
-        empty.hidden = false;
-        empty.innerHTML = '<h2>Cargando...</h2><p>Espere a que termine de leer el Excel. No cierre esta página.</p>';
-      } else if (empty.querySelector('h2') && empty.querySelector('h2').textContent === 'Cargando...') {
-        empty.innerHTML = '<h2>Busca un DNI</h2><p>El resultado de esta carga aparece aquí.</p>';
-      }
-    }
-    const result = $('localResult');
-    if (on && result) result.hidden = true;
+    if (on && datesEl && !keepDates) datesEl.textContent = 'Cargando...';
   }
 
   function setBloque(b) {
@@ -186,20 +645,20 @@
     document.querySelectorAll('[data-bloque]').forEach((btn) => {
       btn.setAttribute('aria-pressed', btn.getAttribute('data-bloque') === b ? 'true' : 'false');
     });
-    renderDias();
+    renderCalendar();
+    renderCargaResumen();
+    renderDniLote();
     refreshView();
   }
 
-  function renderMeta(ver) {
+  function renderMeta() {
     const meta = $('metaLine');
     if (!meta) return;
     const hist = H();
-    const dias = pageView() === 'local' ? fechasDisponibles('local') : hist ? hist.fechasBloque() : [];
+    const dias = fechasDisponibles();
     const last = dias.length && hist ? hist.fmtFecha(dias[dias.length - 1]) : '—';
     const n = dias.length;
-    const v = ver && ver.v ? ' · v' + ver.v : '';
-    meta.textContent =
-      n + ' día' + (n === 1 ? '' : 's') + ' · último ' + last + (ver && ver.semana ? ' · sem ' + ver.semana : '') + v;
+    meta.textContent = n + ' día' + (n === 1 ? '' : 's') + ' · último ' + last;
     meta.title = meta.textContent;
   }
 
@@ -207,105 +666,6 @@
     const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (m) return m[3] + '/' + m[2] + '/' + m[1];
     return String(iso || '—');
-  }
-
-  function datesLabel(name) {
-    const hist = H();
-    if (!hist) return 'Todas las fechas';
-    const all = fechasDisponibles(name);
-    const sel = diasOf(name);
-    if (!sel || !sel.length || sel.length === all.length) {
-      return all.length ? 'Todas las fechas (' + all.length + ')' : 'Sin fechas';
-    }
-    if (sel.length === 1) return fmtFechaLarga(sel[0]);
-    return sel.length + ' fechas seleccionadas';
-  }
-
-  function renderDatesSummary() {
-    ['consulta', 'local'].forEach((name) => {
-      const el = $(scopeOf(name).dates);
-      if (el) el.textContent = datesLabel(name);
-    });
-  }
-
-  function renderDias() {
-    const hist = H();
-    const wrap = $('datesGrid');
-    if (!hist || !wrap) return;
-    applyDias(state.datesView);
-    const fechas = fechasDisponibles(state.datesView);
-    const sel = new Set(hist.diasSel || []);
-    const news = new Set(state.newDias || []);
-    wrap.innerHTML = fechas.length
-      ? fechas
-      .map((f) => {
-        const on = hist.diasSel == null || sel.has(f);
-        const isNew = news.has(f);
-        return (
-          '<button type="button" class="day-chip' +
-          (on ? ' is-on' : '') +
-          (isNew ? ' is-new' : '') +
-          '" data-dia="' +
-          f +
-          '" aria-pressed="' +
-          (on ? 'true' : 'false') +
-          '">' +
-          fmtFechaLarga(f) +
-          (isNew ? '<span class="day-new">nuevo</span>' : '') +
-          '</button>'
-        );
-      })
-      .join('')
-      : '<p class="muted">Este Excel no trae fechas para mostrar.</p>';
-    renderDatesSummary();
-  }
-
-  function toggleDia(iso) {
-    const hist = H();
-    if (!hist) return;
-    applyDias(state.datesView);
-    const all = fechasDisponibles(state.datesView);
-    let next = (hist.diasSel == null ? all : hist.diasSel).slice();
-    if (next.includes(iso)) next = next.filter((f) => f !== iso);
-    else next.push(iso);
-    if (!next.length || next.length === all.length) setDiasOf(state.datesView, null);
-    else setDiasOf(state.datesView, next);
-    renderDias();
-    refreshView();
-  }
-
-  function selectAllDias() {
-    setDiasOf(state.datesView, null);
-    renderDias();
-    refreshView();
-  }
-
-  function selectLatest() {
-    const hist = H();
-    if (!hist) return;
-    const all = fechasDisponibles(state.datesView);
-    if (!all.length) return;
-    setDiasOf(state.datesView, [all[all.length - 1]]);
-    renderDias();
-    refreshView();
-  }
-
-  function openDatesModal(name) {
-    const modal = $('datesModal');
-    if (!modal) return;
-    state.datesView = name === 'local' ? 'local' : 'consulta';
-    const kicker = modal.querySelector('.modal-kicker');
-    if (kicker) kicker.textContent = state.datesView === 'local' ? 'Excel cargado' : 'Historial';
-    renderDias();
-    modal.hidden = false;
-    document.body.classList.add('modal-open');
-  }
-
-  function closeDatesModal() {
-    const modal = $('datesModal');
-    if (!modal) return;
-    modal.hidden = true;
-    document.body.classList.remove('modal-open');
   }
 
   function escapeHtml(s) {
@@ -316,189 +676,18 @@
       .replace(/"/g, '&quot;');
   }
 
-  function renderPersonResult(st) {
-    const body =
-      (st.serie || [])
-        .slice()
-        .reverse()
-        .map((d, i) => {
-          const bloq = d.bloque === 'ii' ? 'II' : d.bloque === 'i' ? 'I' : '—';
-          return (
-            '<tr>' +
-            '<td class="num">' +
-            (i + 1) +
-            '</td>' +
-            '<td>' +
-            d.label +
-            '</td>' +
-            '<td class="num">' +
-            fmtNum(d.jarras) +
-            '</td>' +
-            '<td>' +
-            escapeHtml(d.lic || '—') +
-            '</td>' +
-            '<td>Licapa ' +
-            bloq +
-            '</td>' +
-            '<td>' +
-            escapeHtml(d.huerto || '—') +
-            '</td>' +
-            '<td>' +
-            escapeHtml(d.variedad || '—') +
-            '</td>' +
-            '</tr>'
-          );
-        })
-        .join('') ||
-      '<tr><td colspan="7" class="empty-row">Sin días en el filtro actual</td></tr>';
-    return (
-      '<header class="result-head">' +
-      '<p class="result-kicker">Informe de rendimiento</p>' +
-      '<h2>' +
-      escapeHtml(st.nombre) +
-      '</h2>' +
-      '<p class="result-dni">Documento de identidad: ' +
-      st.dni +
-      '</p>' +
-      '</header>' +
-      '<div class="stat-grid" role="group" aria-label="Resumen">' +
-      '<div class="stat"><span class="stat-label">Total jarras</span><strong class="stat-value">' +
-      fmtNum(st.jarrasTotal) +
-      '</strong></div>' +
-      '<div class="stat"><span class="stat-label">Días trabajados</span><strong class="stat-value">' +
-      st.diasTrabajados +
-      '</strong></div>' +
-      '<div class="stat"><span class="stat-label">Promedio / día</span><strong class="stat-value">' +
-      fmtNum(st.promedio) +
-      '</strong></div>' +
-      '</div>' +
-      '<div class="table-caption-bar"><span>Detalle por día</span><button type="button" class="primary table-export btn-export-excel">Descargar Excel</button></div>' +
-      '<div class="table-wrap">' +
-      '<table class="data-table">' +
-      '<caption class="visually-hidden">Detalle por día</caption>' +
-      '<thead><tr>' +
-      '<th scope="col">N.º</th>' +
-      '<th scope="col">Fecha</th>' +
-      '<th scope="col">Jarras</th>' +
-      '<th scope="col">LIC</th>' +
-      '<th scope="col">Bloque</th>' +
-      '<th scope="col">Huerto</th>' +
-      '<th scope="col">Variedad</th>' +
-      '</tr></thead>' +
-      '<tbody>' +
-      body +
-      '</tbody>' +
-      '<tfoot><tr>' +
-      '<th scope="row" colspan="2">Totales</th>' +
-      '<td class="num">' +
-      fmtNum(st.jarrasTotal) +
-      '</td>' +
-      '<td colspan="4">Promedio ' +
-      fmtNum(st.promedio) +
-      ' jarras / día · ' +
-      st.diasTrabajados +
-      ' día(s)</td>' +
-      '</tr></tfoot>' +
-      '</table></div>'
-    );
-  }
-
-  function renderDiaResult(st) {
-    const body =
-      (st.top || [])
-        .map((d, i) => {
-          const bloq = d.bloque === 'ii' ? 'II' : d.bloque === 'i' ? 'I' : '—';
-          return (
-            '<tr>' +
-            '<td class="num">' +
-            (i + 1) +
-            '</td>' +
-            '<td>' +
-            escapeHtml(d.nombre) +
-            '</td>' +
-            '<td class="num mono">' +
-            d.dni +
-            '</td>' +
-            '<td class="num">' +
-            fmtNum(d.jarras) +
-            '</td>' +
-            '<td>' +
-            escapeHtml(d.lic || '—') +
-            '</td>' +
-            '<td>Licapa ' +
-            bloq +
-            '</td>' +
-            '<td>' +
-            escapeHtml(d.variedad || '—') +
-            '</td>' +
-            '</tr>'
-          );
-        })
-        .join('') ||
-      '<tr><td colspan="7" class="empty-row">Nadie cosechó ese día en el bloque</td></tr>';
-    return (
-      '<header class="result-head">' +
-      '<p class="result-kicker">Informe del día ' +
-      st.label +
-      '</p>' +
-      '<h2>Rendimiento colectivo</h2>' +
-      '<p class="result-dni">Sin filtro de DNI · bloque activo</p>' +
-      '</header>' +
-      '<div class="stat-grid" role="group" aria-label="Resumen del día">' +
-      '<div class="stat"><span class="stat-label">Total jarras</span><strong class="stat-value">' +
-      fmtNum(st.jarrasTotal) +
-      '</strong></div>' +
-      '<div class="stat"><span class="stat-label">Personas</span><strong class="stat-value">' +
-      st.personas +
-      '</strong></div>' +
-      '<div class="stat"><span class="stat-label">Promedio / persona</span><strong class="stat-value">' +
-      fmtNum(st.promedio) +
-      '</strong></div>' +
-      '</div>' +
-      '<div class="table-caption-bar"><span>Ranking del día</span></div>' +
-      '<div class="table-wrap">' +
-      '<table class="data-table">' +
-      '<caption class="visually-hidden">Ranking del día</caption>' +
-      '<thead><tr>' +
-      '<th scope="col">N.º</th>' +
-      '<th scope="col">Nombre</th>' +
-      '<th scope="col">DNI</th>' +
-      '<th scope="col">Jarras</th>' +
-      '<th scope="col">LIC</th>' +
-      '<th scope="col">Bloque</th>' +
-      '<th scope="col">Variedad</th>' +
-      '</tr></thead>' +
-      '<tbody>' +
-      body +
-      '</tbody>' +
-      '<tfoot><tr>' +
-      '<th scope="row" colspan="3">Totales</th>' +
-      '<td class="num">' +
-      fmtNum(st.jarrasTotal) +
-      '</td>' +
-      '<td colspan="3">' +
-      st.personas +
-      ' persona(s) · promedio ' +
-      fmtNum(st.promedio) +
-      '</td>' +
-      '</tr></tfoot>' +
-      '</table></div>'
-    );
-  }
-
-  function renderDniHero(name, dni, person, stats) {
-    const sc = scopeOf(name);
-    const hero = $(sc.hero);
-    const num = $(sc.num);
-    const title = $(sc.name);
-    const meta = $(sc.meta);
+  function renderDniHero(dni, person, stats) {
+    const hero = $(localScope.hero);
+    const num = $(localScope.num);
+    const title = $(localScope.name);
+    const meta = $(localScope.meta);
     if (!hero || !num || !title || !meta) return;
     const digits = String(dni || '').replace(/\D/g, '');
     hero.classList.toggle('is-found', !!(person && stats));
     hero.classList.toggle('is-miss', !!(digits.length >= 7 && !person));
     if (!digits) {
       num.textContent = '— — — — — — — —';
-      title.textContent = sc.emptyName;
+      title.textContent = localScope.emptyName;
       meta.textContent = 'Licapa I / II';
       return;
     }
@@ -516,7 +705,7 @@
       return;
     }
     if (digits.length >= 7) {
-      title.textContent = name === 'local' ? 'No está en el Excel cargado' : 'No está en el historial';
+      title.textContent = 'No está en el Excel cargado';
       meta.textContent = 'Sin registros en Licapa I / II';
       return;
     }
@@ -524,92 +713,58 @@
     meta.textContent = 'Licapa I / II';
   }
 
-  function refreshScope(name) {
-    if (name === 'local' && state.uploading) return;
+  function refreshScope() {
+    if (state.uploading) return;
     const hist = H();
-    const sc = scopeOf(name);
-    const box = $(sc.result);
-    const empty = $(sc.empty);
-    const input = $(sc.input);
-    if (!hist || !box) return;
-    applyDias(name);
-    const raw = input ? input.value : state[sc.dniKey];
-    const dni = hist.canonDni(raw);
-    state[sc.dniKey] = dni;
+    const input = $(localScope.input);
+    if (!hist) return;
+    applyDias();
+    const raw = input ? input.value : state.localDni;
+    const digits = String(raw || '').replace(/\D/g, '');
+    if (digits && digits.length !== 8) {
+      state.localDni = '';
+      state.localLastPersonStats = null;
+      renderEscala(null);
+      renderDniHero(digits.slice(0, 8), null, null);
+      return;
+    }
+    const dni = digits;
+    state.localDni = dni;
     try {
       sessionStorage.removeItem('qb-local-dni');
-      sessionStorage.removeItem('qb-consulta-dni');
     } catch (_) {}
 
-    if (dni && dni.length >= 7) {
+    if (dni && dni.length === 8) {
       const person = hist.get(dni);
       const stats = person ? hist.stats(person) : null;
-      if (!person || (name === 'local' && !(stats && stats.diasTrabajados))) {
-        state[sc.statsKey] = null;
-        renderDniHero(name, dni, null, null);
-        box.hidden = false;
-        if (empty) empty.hidden = true;
-        box.innerHTML =
-          '<div class="result-miss">' +
-          '<p class="result-kicker">Sin datos</p>' +
-          '<h2>' +
-          (name === 'local' ? 'No está en el Excel cargado' : 'No está en el historial') +
-          '</h2>' +
-          '<p class="muted">DNI ' +
-          dni +
-          (name === 'local'
-            ? ' no aparece en las fechas del Excel cargado.'
-            : ' no aparece en Licapa I / II cargados.') +
-          '</p>' +
-          '</div>';
+      if (!person || !(stats && stats.diasTrabajados)) {
+        state.localLastPersonStats = null;
+        renderEscala(null);
+        renderDniHero(dni, null, null);
         return;
       }
-      if (empty) empty.hidden = true;
-      box.hidden = false;
-      state[sc.statsKey] = stats;
-      renderDniHero(name, dni, person, state[sc.statsKey]);
-      box.innerHTML = renderPersonResult(state[sc.statsKey]);
-      box.classList.remove('pop');
-      void box.offsetWidth;
-      box.classList.add('pop');
+      state.localLastPersonStats = stats;
+      renderEscala(stats.promedio);
+      renderDniHero(dni, person, stats);
       return;
     }
 
-    const picked = diasOf(name);
-    const fecha = picked && picked.length === 1 ? picked[0] : '';
-    if (fecha) {
-      renderDniHero(name, dni, null, null);
-      if (empty) empty.hidden = true;
-      box.hidden = false;
-      box.innerHTML = renderDiaResult(hist.statsDia(fecha));
-      box.classList.remove('pop');
-      void box.offsetWidth;
-      box.classList.add('pop');
-      return;
-    }
-
-    state[sc.statsKey] = null;
-    renderDniHero(name, dni, null, null);
-    box.hidden = true;
-    if (empty) empty.hidden = false;
+    state.localLastPersonStats = null;
+    renderEscala(null);
+    renderDniHero(dni, null, null);
   }
 
   function refreshView() {
-    refreshScope('consulta');
-    refreshScope('local');
-    renderDatesSummary();
+    refreshScope();
   }
 
   function showLocalConsulta() {
-    state.localReady = true;
-    const block = $('localConsulta');
-    if (block) block.hidden = false;
-    refreshScope('local');
-    renderDatesSummary();
+    refreshScope();
   }
 
   function xmlEsc(s) {
     return String(s == null ? '' : s)
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
@@ -625,10 +780,20 @@
     return ~c >>> 0;
   }
 
+  function dosStamp() {
+    const d = new Date();
+    const year = Math.max(1980, d.getFullYear());
+    return {
+      time: (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2),
+      date: ((year - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()
+    };
+  }
+
   function zipStore(files) {
     const enc = new TextEncoder();
     const parts = [];
     const central = [];
+    const stamp = dosStamp();
     let offset = 0;
     files.forEach((f) => {
       const name = enc.encode(f.name);
@@ -637,7 +802,10 @@
       const local = new Uint8Array(30 + name.length);
       const lv = new DataView(local.buffer);
       lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
       lv.setUint16(8, 0, true);
+      lv.setUint16(10, stamp.time, true);
+      lv.setUint16(12, stamp.date, true);
       lv.setUint16(26, name.length, true);
       lv.setUint32(14, crc, true);
       lv.setUint32(18, data.length, true);
@@ -647,7 +815,11 @@
       const cen = new Uint8Array(46 + name.length);
       const cv = new DataView(cen.buffer);
       cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
       cv.setUint16(10, 0, true);
+      cv.setUint16(12, stamp.time, true);
+      cv.setUint16(14, stamp.date, true);
       cv.setUint32(16, crc, true);
       cv.setUint32(20, data.length, true);
       cv.setUint32(24, data.length, true);
@@ -690,19 +862,22 @@
     return s;
   }
 
-  function sheetXml(rows) {
+  function sheetXml(rows, formal) {
     const body = rows
       .map((row, r) => {
         const cells = row
           .map((val, c) => {
             const ref = colLetter(c + 1) + (r + 1);
+            const style = formal ? (r === 0 ? ' s="1"' : typeof val === 'number' ? ' s="3"' : ' s="2"') : '';
             if (typeof val === 'number' && Number.isFinite(val)) {
-              return '<c r="' + ref + '"><v>' + val + '</v></c>';
+              return '<c r="' + ref + '"' + style + '><v>' + val + '</v></c>';
             }
             return (
               '<c r="' +
               ref +
-              '" t="inlineStr"><is><t>' +
+              '"' +
+              style +
+              ' t="inlineStr"><is><t>' +
               xmlEsc(val == null ? '' : val) +
               '</t></is></c>'
             );
@@ -711,45 +886,58 @@
         return '<row r="' + (r + 1) + '">' + cells + '</row>';
       })
       .join('');
+    const cols = formal
+      ? '<cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="14" customWidth="1"/><col min="3" max="3" width="36" customWidth="1"/><col min="4" max="4" width="22" customWidth="1"/><col min="5" max="5" width="18" customWidth="1"/><col min="6" max="6" width="16" customWidth="1"/><col min="7" max="7" width="16" customWidth="1"/><col min="8" max="8" width="16" customWidth="1"/></cols>'
+      : '';
+    const lastCol = colLetter(Math.max(1, (rows[0] || []).length));
+    const lastRow = Math.max(1, rows.length);
+    const filter = formal ? '<autoFilter ref="A1:' + lastCol + lastRow + '"/>' : '';
+    const freeze = formal
+      ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+      : '';
     return (
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      freeze +
+      cols +
+      '<sheetData>' +
       body +
-      '</sheetData></worksheet>'
+      '</sheetData>' +
+      filter +
+      '</worksheet>'
     );
   }
 
-  function exportDniExcel(which) {
-    const st = which === 'local' ? state.localLastPersonStats : state.lastPersonStats;
-    if (!st) {
-      showToast('Consulte un DNI para descargar');
-      return;
-    }
-    const rows = [
-      ['Rendimiento', st.nombre],
-      ['DNI', st.dni],
-      ['Jarras', Number(st.jarrasTotal) || 0],
-      ['Días', Number(st.diasTrabajados) || 0],
-      ['Promedio', Number(st.promedio) || 0],
-      [],
-      ['N.º', 'Fecha', 'Jarras', 'LIC', 'Bloque', 'Huerto', 'Variedad']
-    ];
-    (st.serie || [])
-      .slice()
-      .reverse()
-      .forEach((d, i) => {
-        const bloq = d.bloque === 'ii' ? 'II' : d.bloque === 'i' ? 'I' : '';
-        rows.push([
-          i + 1,
-          d.fecha || d.label,
-          Number(d.jarras) || 0,
-          d.lic || '',
-          bloq ? 'Licapa ' + bloq : '',
-          d.huerto || '',
-          d.variedad || ''
-        ]);
-      });
-    rows.push(['Totales', '', Number(st.jarrasTotal) || 0]);
+  function stylesXml() {
+    return (
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<fonts count="3">' +
+      '<font><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/><family val="2"/></font>' +
+      '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font>' +
+      '<font><b/><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/><family val="2"/></font>' +
+      '</fonts>' +
+      '<fills count="3">' +
+      '<fill><patternFill patternType="none"/></fill>' +
+      '<fill><patternFill patternType="gray125"/></fill>' +
+      '<fill><patternFill patternType="solid"><fgColor rgb="FF2F8A3E"/><bgColor indexed="64"/></patternFill></fill>' +
+      '</fills>' +
+      '<borders count="2">' +
+      '<border><left/><right/><top/><bottom/><diagonal/></border>' +
+      '<border><left style="thin"><color rgb="FFD5E0D8"/></left><right style="thin"><color rgb="FFD5E0D8"/></right><top style="thin"><color rgb="FFD5E0D8"/></top><bottom style="thin"><color rgb="FFD5E0D8"/></bottom><diagonal/></border>' +
+      '</borders>' +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      '<cellXfs count="4">' +
+      '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+      '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+      '<xf numFmtId="0" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+      '<xf numFmtId="1" fontId="2" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+      '</cellXfs>' +
+      '</styleSheet>'
+    );
+  }
+
+  function downloadWorkbook(rows, filename) {
     const zip = zipStore([
       {
         name: '[Content_Types].xml',
@@ -759,6 +947,7 @@
           '<Default Extension="xml" ContentType="application/xml"/>' +
           '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
           '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+          '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
           '</Types>'
       },
       {
@@ -779,104 +968,298 @@
         data:
           '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
           '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+          '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
           '</Relationships>'
       },
-      { name: 'xl/worksheets/sheet1.xml', data: sheetXml(rows) }
+      { name: 'xl/styles.xml', data: stylesXml() },
+      { name: 'xl/worksheets/sheet1.xml', data: sheetXml(rows, true) }
     ]);
     const blob = new Blob([zip], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'rendimiento-' + st.dni + '.xlsx';
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   }
 
-  async function loadHistorialScript(v) {
-    return new Promise((resolve, reject) => {
-      const old = document.getElementById('historialDataScript');
-      if (old) old.remove();
-      const s = document.createElement('script');
-      s.id = 'historialDataScript';
-      s.src = 'js/historial-data.js?v=' + encodeURIComponent(v || Date.now());
-      s.onload = () => resolve();
-      s.onerror = () => reject(new Error('No se pudo cargar historial-data.js'));
-      document.body.appendChild(s);
-    });
-  }
-
-  async function applyVersion(ver, opts) {
-    opts = opts || {};
+  function filasDiaMasivo(iso) {
     const hist = H();
-    const prev = state.knownDias.slice();
-    if (opts.reloadData) {
-      await loadHistorialScript(ver.v);
-      if (hist) hist.boot();
-    }
-    const nextDias = (ver && ver.dias) || (hist && hist.dias) || [];
-    const prevSet = new Set(prev);
-    state.newDias = nextDias.filter((d) => prev.length && !prevSet.has(d));
-    state.knownDias = nextDias.slice();
-    state.version = ver && ver.v ? ver.v : state.version;
-    if (ver) state.versionInfo = ver;
-    if (hist && state.newDias.length) {
-      ['consulta', 'local'].forEach((name) => {
-        const current = diasOf(name);
-        if (!current || !current.length) return;
-        const extra =
-          name === 'local'
-            ? state.newDias.filter((d) => (state.cargaDias || []).includes(d))
-            : state.newDias;
-        if (!extra.length) return;
-        setDiasOf(name, Array.from(new Set(current.concat(extra))));
+    const rows = [];
+    if (!hist) return rows;
+    listaMasiva().forEach((dni) => {
+      const person = hist.get(dni);
+      const raw = person && person.dias && person.dias[iso];
+      const rec = raw && hist.diaEnBloque(raw) ? raw : null;
+      const param = celdasParametro(dni);
+      rows.push({
+        ci: (person && person.dni) || dni,
+        nombre: nombreMasivo(person, dni),
+        cargo: param.cargo,
+        estado: param.estado,
+        huerto: rec ? rec.huerto || '' : '',
+        variedad: rec ? rec.variedad || '' : '',
+        jarras: rec ? Number(rec.jarras) || 0 : 0
       });
-    }
-    renderMeta(ver);
-    renderDias();
-    refreshView();
-    if (state.newDias.length) {
-      showToast(
-        state.newDias.length === 1
-          ? 'Nuevo día ' + H().fmtFecha(state.newDias[0])
-          : state.newDias.length + ' días nuevos cargados'
-      );
+    });
+    return rows;
+  }
+
+  function closeDownloadDia() {
+    const modal = $('downloadDiaModal');
+    if (modal) modal.hidden = true;
+    state.downloadDia = '';
+    if ($('searchDiaModal') && $('searchDiaModal').hidden) {
+      document.body.classList.remove('modal-open');
     }
   }
 
-  async function pollVersion() {
-    if (!state.versionPoll) return;
+  function openDownloadDia() {
+    const iso = diaCalendarioElegido();
+    if (!iso) {
+      showToast('Seleccione un día en el calendario');
+      return;
+    }
+    state.downloadDia = iso;
+    const text = $('downloadDiaText');
+    if (text) {
+      text.textContent =
+        'El ' + fmtFechaLarga(iso) + '. ¿Quiere descargar los DNI masivos o el DNI directo?';
+    }
+    const modal = $('downloadDiaModal');
+    if (modal) modal.hidden = false;
+    document.body.classList.add('modal-open');
+  }
+
+  async function exportDiaMasivo() {
+    const iso = state.downloadDia;
+    closeDownloadDia();
+    if (!iso) return;
     try {
-      const res = await fetch('js/data-version.json?t=' + Date.now(), { cache: 'no-store' });
-      if (res.status === 404) {
-        state.versionPoll = false;
-        return;
-      }
-      if (!res.ok) return;
-      const ver = await res.json();
-      if (!ver || !ver.v) return;
-      if (ver.v === state.version) return;
-      const first = !state.version;
-      await applyVersion(ver, { reloadData: !first });
-      if (first) state.version = ver.v;
-    } catch (_) {
-      state.versionPoll = false;
+      await activarListaMasiva();
+    } catch (err) {
+      showToast((err && err.message) || 'No se pudo leer el archivo de parámetros');
+      return;
+    }
+    renderDniLote();
+    const rows = [['Fecha', 'CI', 'Nombres - Apellidos', 'Cargo', 'Estado', 'Huerto', 'Variedad', 'Cantidad jarras']];
+    filasDiaMasivo(iso).forEach((row) => {
+      rows.push([fmtFechaLarga(iso), row.ci, row.nombre || '', row.cargo || '', row.estado || '', row.huerto || '', row.variedad || '', row.jarras]);
+    });
+    downloadWorkbook(rows, 'rendimiento-dni-' + iso + '.xlsx');
+  }
+
+  function exportDiaDirecto() {
+    const iso = state.downloadDia;
+    closeDownloadDia();
+    if (!iso) return;
+    const input = $('localDniInput');
+    const dni = String((input && input.value) || '').replace(/\D/g, '');
+    if (dni.length !== 8) {
+      showToast('Ingrese un DNI de 8 dígitos');
+      if (input) input.focus();
+      return;
+    }
+    const hist = H();
+    const person = hist ? hist.get(dni) : null;
+    const raw = person && person.dias && person.dias[iso];
+    const rec = raw && hist.diaEnBloque(raw) ? raw : null;
+    if (!person || !rec) {
+      showToast('Ese DNI no tiene data ese día');
+      return;
+    }
+    downloadWorkbook(
+      [
+        ['Fecha', 'CI', 'Nombres - Apellidos', 'Cargo', 'Estado', 'Huerto', 'Variedad', 'Cantidad jarras'],
+          [
+            fmtFechaLarga(iso),
+            person.dni || dni,
+            nombreLista(person),
+            (celdasParametro(dni).cargo || ''),
+            (celdasParametro(dni).estado || ''),
+            rec.huerto || '',
+            rec.variedad || '',
+            Number(rec.jarras) || 0
+          ]
+      ],
+      'rendimiento-' + dni + '-' + iso + '.xlsx'
+    );
+  }
+
+  function diaParaConsulta() {
+    const elegido = diaCalendarioElegido();
+    if (elegido) return elegido;
+    const dias = state.cargaDias || [];
+    return dias.length === 1 ? dias[0] : '';
+  }
+
+  function closeSearchDia() {
+    const modal = $('searchDiaModal');
+    if (modal) modal.hidden = true;
+    state.searchDia = '';
+    if ($('downloadDiaModal') && $('downloadDiaModal').hidden) {
+      document.body.classList.remove('modal-open');
     }
   }
 
-  function localApi(path) {
-    if (location.port === '8790') return path;
-    return 'http://127.0.0.1:8790' + path;
+  function openSearchDia() {
+    const iso = diaParaConsulta();
+    if (!iso) {
+      showToast('Seleccione un día en el calendario');
+      return;
+    }
+    if (!(state.cargaDias || []).includes(iso)) return;
+    if (!diaCalendarioElegido()) {
+      state.localDias = [iso];
+      renderCalendar();
+      renderDniLote();
+      refreshView();
+    }
+    state.searchDia = iso;
+    const text = $('searchDiaText');
+    if (text) {
+      text.textContent =
+        'El ' + fmtFechaLarga(iso) + '. ¿Quiere buscar los DNI masivos o el DNI único?';
+    }
+    const modal = $('searchDiaModal');
+    if (modal) modal.hidden = false;
+    document.body.classList.add('modal-open');
   }
 
-  async function reloadHistorialNow() {
-    const res = await fetch('js/data-version.json?t=' + Date.now(), { cache: 'no-store' });
-    if (!res.ok) return;
-    const ver = await res.json();
-    if (!ver || !ver.v) return;
-    await applyVersion(ver, { reloadData: true });
+  async function buscarDiaMasivo() {
+    const iso = state.searchDia;
+    closeSearchDia();
+    if (!iso) return;
+    try {
+      await activarListaMasiva();
+    } catch (err) {
+      showToast((err && err.message) || 'No se pudo armar la lista');
+      return;
+    }
+    if (!listaMasiva().length) {
+      showToast('Cargue el Excel de producción');
+      return;
+    }
+    state.localDias = [iso];
+    renderCalendar();
+    renderDniLote();
+    refreshView();
+    const panel = $('dniLotePanel');
+    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function buscarDiaUnico() {
+    const iso = state.searchDia;
+    closeSearchDia();
+    if (!iso) return;
+    const input = $('localDniInput');
+    const dni = String((input && input.value) || '').replace(/\D/g, '');
+    if (dni.length !== 8) {
+      showToast('Ingrese un DNI de 8 dígitos');
+      if (input) input.focus();
+      return;
+    }
+    state.localDias = [iso];
+    renderCalendar();
+    renderDniLote();
+    refreshView();
+    const hero = $('localDniHero');
+    if (hero) hero.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function exportDniLote() {
+    if (!listaMasiva().length) {
+      showToast('No hay DNI para descargar');
+      return;
+    }
+    const data = filasDniLote();
+    const rows = [['Fecha', 'CI', 'Nombres - Apellidos', 'Cargo', 'Estado', 'Huerto', 'Variedad', 'Cantidad jarras']];
+    data.rows.forEach((row) => {
+      rows.push([
+        fmtFechaLarga(row.fecha),
+        row.ci,
+        row.nombre || '',
+        row.cargo || '',
+        row.estado || '',
+        row.huerto || '',
+        row.variedad || '',
+        Math.max(0, Math.round(Number(row.jarras) || 0))
+      ]);
+    });
+    downloadWorkbook(rows, 'rendimiento-dni.xlsx');
+  }
+
+  async function uploadDniExcel(file) {
+    if (!file || state.uploading) return;
+    state.uploading = true;
+    setUploadLoading(true, file.name, true);
+    try {
+      if (!QB.cargaCache || !QB.cargaCache.readDnis) throw new Error('No está listo el lector de Excel');
+      const parsed = await QB.cargaCache.readDnis(file);
+      state.dniLista = parsed.dnis || [];
+      state.dniArchivo = parsed.archivo || file.name;
+      state.usandoParametros = false;
+      renderDniLote();
+      showToast(state.dniLista.length + ' DNI leídos');
+    } catch (err) {
+      showToast((err && err.message) || 'No se pudo leer el Excel de DNI');
+    } finally {
+      state.uploading = false;
+      setUploadLoading(false);
+      const input = $('dniExcelInput');
+      if (input) input.value = '';
+    }
+  }
+
+  function pickCalendarDay(iso) {
+    if (!(state.cargaDias || []).includes(iso)) return;
+    if (state.localDias && state.localDias.length === 1 && state.localDias[0] === iso) state.localDias = null;
+    else state.localDias = [iso];
+    renderCalendar();
+    renderDniLote();
+    refreshView();
+  }
+
+  async function clearProduccionCache() {
+    if (state.uploading) return;
+    try {
+      if (QB.cargaCache && QB.cargaCache.clear) await QB.cargaCache.clear();
+    } catch (_) {}
+    QB.historialData = null;
+    const hist = H();
+    if (hist) hist.boot();
+    state.cargaDias = [];
+    state.localDias = null;
+    state.calMonth = '';
+    closeDownloadDia();
+    state.localLastPersonStats = null;
+    state.localDni = '';
+    const excelInput = $('excelInput');
+    if (excelInput) excelInput.value = '';
+    const dniField = $('localDniInput');
+    if (dniField) dniField.value = '';
+    renderCargaInfo({});
+    renderEscala(null);
+    renderCalendar();
+    renderMeta();
+    renderDniLote();
+    refreshView();
+    showToast('Excel quitado');
+  }
+
+  function clearDniCache() {
+    if (state.uploading) return;
+    state.dniLista = [];
+    state.dniArchivo = '';
+    state.usandoParametros = false;
+    state.lotePagina = 1;
+    const input = $('dniExcelInput');
+    if (input) input.value = '';
+    renderDniLote();
+    showToast('Lista de DNI quitada');
   }
 
   function applyCacheRecord(record, resetSel) {
@@ -895,60 +1278,47 @@
     );
   }
 
-  async function loadUltimaCarga() {
-    if (pageView() !== 'local') return;
-    if (!QB.cargaCache) return;
+  async function olvidarCargaGuardada() {
+    if (!QB.cargaCache || !QB.cargaCache.clear) return;
     try {
-      const record = await QB.cargaCache.read();
-      if (!record || !record.pack) return;
-      applyCacheRecord(record, true);
-      renderMeta(null);
-      renderDias();
-      refreshView();
+      await QB.cargaCache.clear();
     } catch (_) {}
   }
 
-  async function uploadExcel(file) {
-    if (!file || state.uploading) return;
+  async function uploadExcel(fileList) {
+    const files = Array.prototype.slice.call(fileList || []).filter(Boolean);
+    if (!files.length || state.uploading) return;
+    if (files.length > 3) {
+      showToast('Puede cargar hasta 3 Excel a la vez');
+      return;
+    }
     state.uploading = true;
-    renderCargaInfo({ archivo: file.name, desde: '', hasta: '' });
-    setUploadLoading(true, file.name);
+    const label = files.map((file) => file.name).join(' + ');
+    renderCargaInfo({ archivo: label, desde: '', hasta: '' });
+    setUploadLoading(true, label);
     try {
       if (!QB.cargaCache) throw new Error('No está listo el lector de Excel');
-      const record = await QB.cargaCache.fromFile(file);
+      const record = await QB.cargaCache.fromFiles(files);
       applyCacheRecord(record, true);
-      showToast('Excel cargado · busca el DNI en esta página');
+      showToast(files.length > 1 ? files.length + ' Excel cargados · busca el DNI en esta página' : 'Excel cargado · busca el DNI en esta página');
       setUploadLoading(false);
       showLocalConsulta();
-      renderMeta(null);
-      renderDias();
+      renderMeta();
+      renderCalendar();
+      renderDniLote();
       const dniAfter = $('localDniInput');
       if (dniAfter) dniAfter.focus();
     } catch (err) {
       setUploadLoading(false);
       showToast((err && err.message) || 'No se pudo leer el Excel');
-      try {
-        const prev = QB.cargaCache ? await QB.cargaCache.read() : null;
-        if (prev && prev.pack) {
-          applyCacheRecord(prev, false);
-          renderMeta(null);
-          renderDias();
-          refreshView();
-        } else {
-          const datesEl = $('excelFileDates');
-          if (datesEl) datesEl.textContent = 'Desde — hasta —';
-        }
-      } catch (_) {}
+      const datesEl = $('excelFileDates');
+      if (datesEl && !(state.cargaDias || []).length) datesEl.textContent = 'Desde — hasta —';
     } finally {
       state.uploading = false;
       setUploadLoading(false);
       const input = $('excelInput');
       if (input) input.value = '';
     }
-  }
-
-  function pageView() {
-    return document.body.getAttribute('data-page') === 'carga' ? 'local' : 'consulta';
   }
 
   function on(id, event, fn) {
@@ -991,56 +1361,76 @@
     else openSidebar();
   }
 
-  function wireSearch(name, formId, inputId) {
-    const form = $(formId);
-    const input = $(inputId);
+  function wireSearch() {
+    const form = $('localSearchForm');
+    const input = $('localDniInput');
     if (form) {
       form.addEventListener('submit', (e) => {
         e.preventDefault();
-        refreshScope(name);
+        refreshScope();
       });
     }
     if (input) {
       input.addEventListener('input', () => {
-        const d = String(input.value || '').replace(/\D/g, '');
-        if (d.length >= 8 || !d) refreshScope(name);
-        else renderDniHero(name, d, null, null);
+        let d = String(input.value || '').replace(/\D/g, '').slice(0, 8);
+        if (input.value !== d) input.value = d;
+        if (d.length === 8 || !d) refreshScope();
+        else renderDniHero(d, null, null);
       });
     }
   }
 
   function wire() {
-    wireSearch('consulta', 'searchForm', 'dniInput');
-    wireSearch('local', 'localSearchForm', 'localDniInput');
+    wireSearch();
     document.querySelectorAll('[data-bloque]').forEach((btn) => {
-      btn.addEventListener('click', () => setBloque(btn.getAttribute('data-bloque')));
+      btn.addEventListener('click', () => {
+        setBloque(btn.getAttribute('data-bloque'));
+        if (window.matchMedia('(max-width: 860px)').matches) closeSidebar();
+      });
     });
     on('menuBtn', 'click', toggleSidebar);
     on('sidebarBackdrop', 'click', closeSidebar);
-    on('datesGrid', 'click', (e) => {
-      const btn = e.target.closest('[data-dia]');
-      if (!btn) return;
-      toggleDia(btn.getAttribute('data-dia'));
-    });
-    on('btnOpenDates', 'click', () => openDatesModal('consulta'));
-    on('localBtnOpenDates', 'click', () => openDatesModal('local'));
-    on('btnCloseDates', 'click', closeDatesModal);
-    on('datesModalBackdrop', 'click', closeDatesModal);
-    on('btnModalAll', 'click', selectAllDias);
-    on('btnModalLatest', 'click', selectLatest);
-    on('btnApplyDates', 'click', closeDatesModal);
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        closeDatesModal();
+        closeDownloadDia();
+        closeSearchDia();
         closeSidebar();
       }
     });
-    on('result', 'click', (e) => {
-      if (e.target.closest('.btn-export-excel')) exportDniExcel('consulta');
+    on('dniLoteResult', 'click', (e) => {
+      if (e.target.closest('.btn-export-lote')) exportDniLote();
+      const pageBtn = e.target.closest('[data-lote-page]');
+      if (!pageBtn || pageBtn.disabled) return;
+      if (pageBtn.getAttribute('data-lote-page') === 'prev') state.lotePagina -= 1;
+      else state.lotePagina += 1;
+      pintarLote();
     });
-    on('localResult', 'click', (e) => {
-      if (e.target.closest('.btn-export-excel')) exportDniExcel('local');
+    on('dniLoteResult', 'input', (e) => {
+      if (e.target && e.target.id === 'loteBuscar') filtrarLote();
     });
+    on('cargaCalendar', 'click', (e) => {
+      const move = e.target.closest('[data-cal-move]');
+      if (move && !move.disabled) {
+        moverMesCalendario(Number(move.getAttribute('data-cal-move')) || 0);
+        return;
+      }
+      if (e.target.closest('#calDownloadBtn')) {
+        openDownloadDia();
+        return;
+      }
+      const btn = e.target.closest('[data-cal-dia]');
+      if (!btn || btn.disabled) return;
+      pickCalendarDay(btn.getAttribute('data-cal-dia'));
+    });
+    on('btnCloseDownloadDia', 'click', closeDownloadDia);
+    on('downloadDiaBackdrop', 'click', closeDownloadDia);
+    on('btnDownloadMasivo', 'click', exportDiaMasivo);
+    on('btnDownloadDirecto', 'click', exportDiaDirecto);
+    on('calSearchBtn', 'click', openSearchDia);
+    on('btnCloseSearchDia', 'click', closeSearchDia);
+    on('searchDiaBackdrop', 'click', closeSearchDia);
+    on('btnSearchMasivo', 'click', buscarDiaMasivo);
+    on('btnSearchUnico', 'click', buscarDiaUnico);
     const excelInput = $('excelInput');
     const excelPickBtn = $('excelPickBtn');
     if (excelPickBtn && excelInput) {
@@ -1050,54 +1440,55 @@
     }
     if (excelInput) {
       excelInput.addEventListener('change', () => {
-        const f = excelInput.files && excelInput.files[0];
-        if (f) {
-          renderCargaInfo({ archivo: f.name, desde: '', hasta: '' });
-          uploadExcel(f);
+        const files = excelInput.files ? Array.prototype.slice.call(excelInput.files) : [];
+        if (files.length) {
+          renderCargaInfo({ archivo: files.map((file) => file.name).join(' + '), desde: '', hasta: '' });
+          uploadExcel(files);
         }
       });
     }
-  }
-
-  function redirectOldCarga() {
-    if (pageView() === 'consulta') {
-      location.replace('carga.html');
-      return true;
+    const dniInput = $('dniExcelInput');
+    const dniPickBtn = $('dniPickBtn');
+    if (dniPickBtn && dniInput) {
+      dniPickBtn.addEventListener('click', () => {
+        if (!state.uploading) dniInput.click();
+      });
     }
-    return false;
+    if (dniInput) {
+      dniInput.addEventListener('change', () => {
+        const file = dniInput.files && dniInput.files[0];
+        if (file) uploadDniExcel(file);
+      });
+    }
+    on('excelClearBtn', 'click', () => {
+      clearProduccionCache();
+    });
+    on('dniClearBtn', 'click', clearDniCache);
   }
 
   async function boot() {
-    if (redirectOldCarga()) return;
-    state.view = pageView();
-    state.datesView = state.view;
     wire();
     const hist = H();
     if (hist) {
       hist.bloqueActivo = 'all';
       hist.boot();
-      state.knownDias = (hist.dias || []).slice();
     }
     try {
       sessionStorage.removeItem('qb-local-dni');
-      sessionStorage.removeItem('qb-consulta-dni');
     } catch (_) {}
-    const dniInput = $(pageView() === 'local' ? 'localDniInput' : 'dniInput');
+    const dniInput = $('localDniInput');
     if (dniInput) dniInput.value = '';
     setBloque('all');
-    renderMeta(null);
-    renderDias();
+    renderMeta();
     tickClock();
     setInterval(tickClock, 30000);
-    if (pageView() === 'local') {
-      state.versionPoll = false;
-      await loadUltimaCarga();
-      return;
+    await olvidarCargaGuardada();
+    try {
+      await asegurarParametros();
+      renderDniLote();
+    } catch (err) {
+      showToast((err && err.message) || 'No se pudo leer el archivo de parámetros');
     }
-    await pollVersion();
-    setInterval(() => {
-      if (state.versionPoll) pollVersion();
-    }, 8000);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

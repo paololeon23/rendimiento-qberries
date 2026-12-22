@@ -1,4 +1,4 @@
-/* Historial Licapa I / II · snapshot de historial-in */
+/* Datos del Excel cargado en esta página. */
 window.QB = window.QB || {};
 
 QB.historial = {
@@ -29,24 +29,6 @@ QB.historial = {
     return n;
   },
 
-  isoWeek(iso) {
-    const d = new Date(String(iso) + 'T12:00:00');
-    if (Number.isNaN(d.getTime())) return 0;
-    d.setHours(0, 0, 0, 0);
-    d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7));
-    const week1 = new Date(d.getFullYear(), 0, 4);
-    return (
-      1 +
-      Math.round(((d.getTime() - week1.getTime()) / 86400000 - 3 + ((week1.getDay() + 6) % 7)) / 7)
-    );
-  },
-
-  isoWeekYear(iso) {
-    const d = new Date(String(iso) + 'T12:00:00');
-    d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7));
-    return d.getFullYear();
-  },
-
   fmtFecha(iso) {
     const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (m) return m[3] + '/' + m[2];
@@ -54,18 +36,16 @@ QB.historial = {
   },
 
   bloqueDe(huerto, variedad) {
-    const h = String(huerto || '').trim().toLowerCase();
-    const v = String(variedad || '').trim().toLowerCase();
-    const iii = /licapa\s*(iii|3)\b/.test(h);
-    const ii = /licapa\s*(ii|2)\b/.test(h);
-    const uno = h === 'licapa' || /licapa\s*(i|1)\b/.test(h);
+    const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+    const h = fold(huerto);
+    const v = fold(variedad);
     const sekoya = v.indexOf('sekoya') >= 0;
     const magica = v.indexOf('magic') >= 0;
-    if (ii && !iii) return 'ii';
-    if (iii) return magica ? 'ii' : 'i';
-    if (uno) return magica && !sekoya ? 'ii' : 'i';
     if (sekoya) return 'i';
     if (magica) return 'ii';
+    if (/licapa\s*(iii|3)\b/.test(h)) return '';
+    if (/licapa\s*(ii|2)\b/.test(h)) return 'ii';
+    if (h === 'licapa' || /licapa\s*(i|1)\b/.test(h)) return 'i';
     return '';
   },
 
@@ -149,6 +129,8 @@ QB.historial = {
       by[key] = {
         dni: key,
         nombre: this.nombreLimpio(src.n, key) || (by[key] && by[key].nombre) || key,
+        apellidos: String(src.a || (by[key] && by[key].apellidos) || '').trim(),
+        nombres: String(src.m || (by[key] && by[key].nombres) || '').trim(),
         dias: dias
       };
     });
@@ -192,39 +174,6 @@ QB.historial = {
       jarrasTotal: jarrasTotal,
       promedio: promedio,
       serie: serie
-    };
-  },
-
-  /** Resumen del día (sin DNI): personas y jarras del bloque activo. */
-  statsDia(fecha) {
-    const f = String(fecha || '').trim();
-    const rows = [];
-    let jarrasTotal = 0;
-    Object.keys(this.byDni || {}).forEach((dni) => {
-      const person = this.byDni[dni];
-      const raw = person && person.dias && person.dias[f];
-      if (!raw || !this.diaEnBloque(raw)) return;
-      const jarras = Number(raw.jarras) || 0;
-      if (!jarras) return;
-      jarrasTotal += jarras;
-      rows.push({
-        dni: person.dni,
-        nombre: this.nombreLimpio(person.nombre, person.dni),
-        jarras: jarras,
-        lic: raw.lic || '',
-        huerto: raw.huerto || '',
-        variedad: raw.variedad || '',
-        bloque: raw.bloque || this.bloqueDe(raw.huerto, raw.variedad)
-      });
-    });
-    rows.sort((a, b) => b.jarras - a.jarras);
-    return {
-      fecha: f,
-      label: this.fmtFecha(f),
-      personas: rows.length,
-      jarrasTotal: jarrasTotal,
-      promedio: rows.length ? jarrasTotal / rows.length : 0,
-      top: rows.slice(0, 40)
     };
   }
 };

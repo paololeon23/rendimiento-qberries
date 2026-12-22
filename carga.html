@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#eef3ef" />
   <title>Carga local · QBerries</title>
   <link rel="icon" href="assets/logo-qberries.png" />
-  <link rel="stylesheet" href="css/app.css?v=20" />
+  <link rel="stylesheet" href="css/app.css?v=46" />
 </head>
 <body data-page="carga">
   <div class="app">
@@ -67,100 +67,180 @@
 
       <main class="main">
         <section class="view is-active" data-panel="local" aria-label="Carga local">
-          <div class="local-card">
-            <p class="local-kicker">Carga local</p>
-            <h2 class="local-title">Subir Excel</h2>
-            <p class="local-copy">Sube el Excel y el sistema reconoce Licapa I, Licapa II o ambos si vienen mezclados. Después busca el DNI aquí, rápido.</p>
-            <div class="local-grid">
-              <div class="local-field">
-                <span>Archivo .xlsx</span>
-                <div class="file-pick">
-                  <button type="button" class="file-pick-btn" id="excelPickBtn">Elegir archivo</button>
-                  <input type="file" id="excelInput" tabindex="-1" aria-hidden="true" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
-                </div>
-                <p class="file-pick-name" id="excelFileName">Ningún archivo</p>
-                <p class="file-dates" id="excelFileDates">Desde — hasta —</p>
-                <div class="upload-loading" id="uploadLoading" hidden aria-live="polite">
-                  <span class="upload-spinner" aria-hidden="true"></span>
-                  <div>
-                    <strong>Cargando...</strong>
-                    <p id="uploadLoadingText">Leyendo el Excel. Si trae varios días, espere a que termine.</p>
+          <div class="carga-board">
+            <div class="local-card upload-card">
+              <p class="local-kicker">Carga local · Excel de producción Licapa I y II</p>
+              <h2 class="local-title">Subir Excel</h2>
+              <p class="local-copy">Suba 1, 2 o 3 Excel del mismo formato: Huerto, Variedad, CI, Apellido, Nombre y Fecha. Reconoce Licapa I, Licapa II o ambos.</p>
+              <div class="local-grid">
+                <div class="local-field">
+                  <span>Archivos .xlsx</span>
+                  <div class="file-pick">
+                    <button type="button" class="file-pick-btn" id="excelPickBtn">Elegir archivos</button>
+                    <button type="button" class="file-pick-clear" id="excelClearBtn">Eliminar</button>
+                    <input type="file" id="excelInput" tabindex="-1" aria-hidden="true" multiple accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                  </div>
+                  <p class="file-pick-name" id="excelFileName">Ningún archivo</p>
+                  <p class="file-dates" id="excelFileDates">Desde — hasta —</p>
+                  <div class="upload-loading" id="uploadLoading" hidden aria-live="polite">
+                    <span class="upload-spinner" aria-hidden="true"></span>
+                    <div>
+                      <strong>Cargando...</strong>
+                      <p id="uploadLoadingText">Leyendo el Excel. Si trae varios días, espere a que termine.</p>
+                    </div>
+                  </div>
+                  <div class="card-fill" id="cargaResumen">
+                    <div class="card-fill-grid">
+                      <div><span>Días</span><strong id="cargaResumenDias">—</strong></div>
+                      <div><span>Personas</span><strong id="cargaResumenPersonas">—</strong></div>
+                      <div><span>Bloque</span><strong id="cargaResumenBloque">—</strong></div>
+                      <div><span>Jarras</span><strong id="cargaResumenJarras">—</strong></div>
+                      <div><span>Archivos</span><strong id="cargaResumenArchivos">—</strong></div>
+                      <div><span>Formato</span><strong id="cargaResumenFormato">—</strong></div>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
+
+            <div class="local-card dni-lote-card">
+              <p class="local-kicker">Lista de DNI · consulta masiva o un solo DNI</p>
+              <h2 class="local-title">Rendimiento por DNI</h2>
+              <p class="local-copy">Suba el Excel con la columna DNI, o escriba un solo DNI abajo.</p>
+              <div class="local-field">
+                <span>Excel de DNI</span>
+                <div class="file-pick">
+                  <button type="button" class="file-pick-btn" id="dniPickBtn">Elegir Excel de DNI</button>
+                  <button type="button" class="file-pick-clear" id="dniClearBtn">Eliminar</button>
+                  <input type="file" id="dniExcelInput" tabindex="-1" aria-hidden="true" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                </div>
+                <p class="file-pick-name" id="dniFileName">Ningún archivo</p>
+                <div class="card-fill" id="dniCargaResumen">
+                  <div class="card-fill-grid">
+                    <div><span>DNI leídos</span><strong id="dniResumenLeidos">—</strong></div>
+                    <div><span>Encontrados</span><strong id="dniResumenEncontrados">—</strong></div>
+                    <div><span>Sin registro</span><strong id="dniResumenSin">—</strong></div>
+                    <div><span>Jarras</span><strong id="dniResumenJarras">—</strong></div>
+                    <div><span>Días</span><strong id="dniResumenDias">—</strong></div>
+                    <div><span>Pedido</span><strong id="dniResumenPedido">—</strong></div>
+                  </div>
+                  <p class="card-fill-note">DNI de 8 dígitos. El reporte sale por día, con las jarras de ese día.</p>
+                  <p class="card-fill-estado" id="dniCargaEstado">Ninguna lista cargada.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="dni-uno">
+              <div class="consulta-card">
+                <article class="dni-hero" id="localDniHero" aria-live="polite">
+                  <div class="dni-hero-top">
+                    <span>Carga local · búsqueda rápida</span>
+                    <strong>Consulta del archivo</strong>
+                  </div>
+                  <div class="dni-hero-body">
+                    <div class="dni-photo" aria-hidden="true">
+                      <svg viewBox="0 0 80 96"><circle cx="40" cy="30" r="16" fill="#d7e7f4"/><path d="M14 86c4-20 16-30 26-30s22 10 26 30" fill="#d7e7f4"/></svg>
+                    </div>
+                    <div class="dni-hero-data">
+                      <p class="dni-hero-label">Documento de identidad</p>
+                      <p class="dni-hero-number" id="localDniHeroNumber">— — — — — — — —</p>
+                      <p class="dni-hero-name" id="localDniHeroName">Ingrese un DNI para buscar rápido</p>
+                      <p class="dni-hero-meta" id="localDniHeroMeta">Licapa I / II</p>
+                    </div>
+                  </div>
+                </article>
+
+                <form class="search" id="localSearchForm" autocomplete="off">
+                  <label class="visually-hidden" for="localDniInput">DNI</label>
+                  <input id="localDniInput" name="localDni" inputmode="numeric" maxlength="8" placeholder="Ingrese DNI / CI" autocomplete="off" autofocus />
+                  <button type="submit">Buscar</button>
+                </form>
+              </div>
+
+              <aside class="escala-card" aria-label="Escala de categoría">
+                <div class="escala-wrap">
+                  <table class="escala-table">
+                    <caption>Escala de categoría (jarras/día)</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Desde</th>
+                        <th scope="col">Categoría</th>
+                      </tr>
+                    </thead>
+                    <tbody id="escalaBody">
+                      <tr data-cat="E"><td>0</td><td>E-MUY MALO</td></tr>
+                      <tr data-cat="D"><td>32</td><td>D-MALO</td></tr>
+                      <tr data-cat="C"><td>43</td><td>C-REGULAR</td></tr>
+                      <tr data-cat="B"><td>54</td><td>B-BUENO</td></tr>
+                      <tr data-cat="A"><td>65</td><td>A-MUY BUENO</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </aside>
+            </div>
+
+            <div class="local-card calendar-card">
+              <p class="local-kicker">Calendario</p>
+              <div class="cal-head">
+                <h2 class="local-title">Días con data</h2>
+                <button type="button" class="cal-search" id="calSearchBtn">Buscar</button>
+              </div>
+              <div class="carga-calendar" id="cargaCalendar" aria-live="polite">
+                <p class="muted">Cargue un Excel para pintar los días.</p>
+              </div>
+            </div>
           </div>
 
-          <div class="local-consulta" id="localConsulta">
-            <div class="consulta-card">
-              <article class="dni-hero" id="localDniHero" aria-live="polite">
-                <div class="dni-hero-top">
-                  <span>Carga local · búsqueda rápida</span>
-                  <strong>Consulta del archivo</strong>
-                </div>
-                <div class="dni-hero-body">
-                  <div class="dni-photo" aria-hidden="true">
-                    <svg viewBox="0 0 80 96"><circle cx="40" cy="30" r="16" fill="#d7e7f4"/><path d="M14 86c4-20 16-30 26-30s22 10 26 30" fill="#d7e7f4"/></svg>
-                  </div>
-                  <div class="dni-hero-data">
-                    <p class="dni-hero-label">Documento de identidad</p>
-                    <p class="dni-hero-number" id="localDniHeroNumber">— — — — — — — —</p>
-                    <p class="dni-hero-name" id="localDniHeroName">Ingrese un DNI para buscar rápido</p>
-                    <p class="dni-hero-meta" id="localDniHeroMeta">Licapa I / II</p>
-                  </div>
-                </div>
-              </article>
-
-              <form class="search" id="localSearchForm" autocomplete="off">
-                <label class="visually-hidden" for="localDniInput">DNI</label>
-                <input id="localDniInput" name="localDni" inputmode="numeric" maxlength="12" placeholder="Ingrese DNI / CI" autocomplete="off" autofocus />
-                <button type="submit">Buscar</button>
-              </form>
-            </div>
-
-            <div class="toolbar">
-              <button type="button" class="dates-open" id="localBtnOpenDates">
-                <span class="dates-open-label">Fechas del Excel cargado</span>
-                <strong id="localDatesSummary">Todas las fechas</strong>
-              </button>
-            </div>
-
-            <div class="empty" id="localEmptyState">
-              <h2>Busca un DNI</h2>
-              <p>El resultado de esta carga aparece aquí.</p>
-            </div>
-            <div id="localResult" class="result" hidden></div>
+          <div class="local-card dni-lote-panel" id="dniLotePanel" hidden>
+            <p class="local-kicker">Reporte formal</p>
+            <h2 class="local-title">Rendimiento del Excel</h2>
+            <div id="dniLoteResult" class="dni-lote-result"></div>
           </div>
         </section>
       </main>
     </div>
   </div>
 
-  <div class="modal" id="datesModal" hidden>
-    <div class="modal-backdrop" id="datesModalBackdrop"></div>
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="datesModalTitle">
+  <div class="modal" id="downloadDiaModal" hidden>
+    <div class="modal-backdrop" id="downloadDiaBackdrop"></div>
+    <div class="modal-card download-dia-card" role="dialog" aria-modal="true" aria-labelledby="downloadDiaTitle">
       <header class="modal-head">
         <div>
-          <p class="modal-kicker">Historial</p>
-          <h2 id="datesModalTitle">Seleccionar fechas</h2>
+          <p class="modal-kicker">Calendario</p>
+          <h2 id="downloadDiaTitle">Descargar data del día</h2>
         </div>
-        <button type="button" class="modal-close" id="btnCloseDates" aria-label="Cerrar">Cerrar</button>
+        <button type="button" class="modal-close" id="btnCloseDownloadDia" aria-label="Cerrar">Cerrar</button>
       </header>
-      <div class="modal-tools">
-        <button type="button" class="ghost" id="btnModalAll">Todas</button>
-        <button type="button" class="ghost" id="btnModalLatest">Última</button>
+      <p class="download-dia-copy" id="downloadDiaText">¿Quiere descargar los DNI masivos o el DNI directo?</p>
+      <div class="download-dia-actions">
+        <button type="button" class="primary" id="btnDownloadMasivo">DNI masivo</button>
+        <button type="button" class="primary" id="btnDownloadDirecto">DNI directo</button>
       </div>
-      <div class="dates-grid" id="datesGrid" aria-label="Fechas disponibles"></div>
-      <footer class="modal-foot">
-        <button type="button" class="primary" id="btnApplyDates">Aplicar</button>
-      </footer>
+    </div>
+  </div>
+
+  <div class="modal" id="searchDiaModal" hidden>
+    <div class="modal-backdrop" id="searchDiaBackdrop"></div>
+    <div class="modal-card download-dia-card" role="dialog" aria-modal="true" aria-labelledby="searchDiaTitle">
+      <header class="modal-head">
+        <div>
+          <p class="modal-kicker">Calendario</p>
+          <h2 id="searchDiaTitle">Buscar data del día</h2>
+        </div>
+        <button type="button" class="modal-close" id="btnCloseSearchDia" aria-label="Cerrar">Cerrar</button>
+      </header>
+      <p class="download-dia-copy" id="searchDiaText">¿Quiere buscar los DNI masivos o el DNI único?</p>
+      <div class="download-dia-actions">
+        <button type="button" class="primary" id="btnSearchMasivo">DNI masivo</button>
+        <button type="button" class="primary" id="btnSearchUnico">DNI único</button>
+      </div>
     </div>
   </div>
 
   <div id="toast" class="toast" hidden role="status"></div>
 
-  <script src="js/historial.js?v=3"></script>
-  <script src="js/xlsx-cache.js?v=1"></script>
-  <script src="js/app.js?v=27"></script>
+  <script src="js/historial.js?v=7"></script>
+  <script src="js/xlsx-cache.js?v=6"></script>
+  <script src="js/app.js?v=47"></script>
 </body>
 </html>
