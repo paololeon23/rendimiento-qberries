@@ -264,7 +264,7 @@ try {
       }
 
       $rel = [Uri]::UnescapeDataString($path.TrimStart('/'))
-      if ([string]::IsNullOrWhiteSpace($rel)) { $rel = 'index.html' }
+      if ([string]::IsNullOrWhiteSpace($rel)) { $rel = 'carga.html' }
       if ($rel -eq 'carga') { $rel = 'carga.html' }
       $rel = $rel -replace '/', [IO.Path]::DirectorySeparatorChar
       if ($rel.Contains('..')) {

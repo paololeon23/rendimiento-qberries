@@ -123,6 +123,9 @@ QB.historial = {
 
   boot() {
     const pack = window.QB && QB.historialData;
+    this.byDni = Object.create(null);
+    this.dias = [];
+    this.diasSel = null;
     if (!pack || !pack.p) return;
     this.dias = Array.isArray(pack.dias) ? pack.dias.slice() : [];
     this.semanaActual = pack.semanaActual || 0;

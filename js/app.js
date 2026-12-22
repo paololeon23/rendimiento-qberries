@@ -179,21 +179,6 @@
     if (on && result) result.hidden = true;
   }
 
-  async function loadUltimaCarga() {
-    if (pageView() !== 'local') return;
-    try {
-      const res = await fetch('js/ultima-carga.json?t=' + Date.now(), { cache: 'no-store' });
-      if (!res.ok) return;
-      const info = await res.json();
-      if (info && info.archivo) {
-        applyCargaFechas(info, true);
-        renderMeta(state.versionInfo || null);
-        renderDias();
-        refreshView();
-      }
-    } catch (_) {}
-  }
-
   function setBloque(b) {
     state.bloque = b;
     const hist = H();
@@ -552,7 +537,8 @@
     const dni = hist.canonDni(raw);
     state[sc.dniKey] = dni;
     try {
-      sessionStorage.setItem(name === 'local' ? 'qb-local-dni' : 'qb-consulta-dni', input ? input.value : dni);
+      sessionStorage.removeItem('qb-local-dni');
+      sessionStorage.removeItem('qb-consulta-dni');
     } catch (_) {}
 
     if (dni && dni.length >= 7) {
@@ -893,65 +879,66 @@
     await applyVersion(ver, { reloadData: true });
   }
 
+  function applyCacheRecord(record, resetSel) {
+    if (!record || !record.pack) return;
+    QB.historialData = record.pack;
+    const hist = H();
+    if (hist) hist.boot();
+    applyCargaFechas(
+      {
+        archivo: record.archivo,
+        desde: record.desde,
+        hasta: record.hasta,
+        dias: record.dias
+      },
+      resetSel
+    );
+  }
+
+  async function loadUltimaCarga() {
+    if (pageView() !== 'local') return;
+    if (!QB.cargaCache) return;
+    try {
+      const record = await QB.cargaCache.read();
+      if (!record || !record.pack) return;
+      applyCacheRecord(record, true);
+      renderMeta(null);
+      renderDias();
+      refreshView();
+    } catch (_) {}
+  }
+
   async function uploadExcel(file) {
     if (!file || state.uploading) return;
     state.uploading = true;
     renderCargaInfo({ archivo: file.name, desde: '', hasta: '' });
     setUploadLoading(true, file.name);
     try {
-      const res = await fetch(localApi('/api/upload'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'X-File-Name': file.name
-        },
-        body: file
-      });
-      const txt = await res.text();
-      let data = null;
-      try {
-        data = JSON.parse(txt);
-      } catch (_) {}
-      if (!res.ok) {
-        throw new Error((data && data.error) || txt || 'Error al subir');
-      }
-      applyCargaFechas(
-        {
-          archivo: (data && data.archivo) || file.name,
-          desde: data && data.desde,
-          hasta: data && data.hasta,
-          dias: data && data.dias
-        },
-        true
-      );
+      if (!QB.cargaCache) throw new Error('No está listo el lector de Excel');
+      const record = await QB.cargaCache.fromFile(file);
+      applyCacheRecord(record, true);
       showToast('Excel cargado · busca el DNI en esta página');
-      await reloadHistorialNow();
-      applyCargaFechas(
-        {
-          archivo: (data && data.archivo) || file.name,
-          desde: data && data.desde,
-          hasta: data && data.hasta,
-          dias: data && data.dias
-        },
-        false
-      );
       setUploadLoading(false);
       showLocalConsulta();
+      renderMeta(null);
+      renderDias();
       const dniAfter = $('localDniInput');
       if (dniAfter) dniAfter.focus();
-      setTimeout(async () => {
-        await reloadHistorialNow();
-        if (state.localReady) refreshScope('local');
-      }, 2500);
     } catch (err) {
       setUploadLoading(false);
-      const datesEl = $('excelFileDates');
-      if (datesEl) datesEl.textContent = 'Desde — hasta —';
-      const empty = $('localEmptyState');
-      if (empty) {
-        empty.innerHTML = '<h2>Busca un DNI</h2><p>El resultado de esta carga aparece aquí.</p>';
-      }
-      showToast('No se pudo subir. ¿Está corriendo serve.ps1?');
+      showToast((err && err.message) || 'No se pudo leer el Excel');
+      try {
+        const prev = QB.cargaCache ? await QB.cargaCache.read() : null;
+        if (prev && prev.pack) {
+          applyCacheRecord(prev, false);
+          renderMeta(null);
+          renderDias();
+          refreshView();
+        } else {
+          const datesEl = $('excelFileDates');
+          if (datesEl) datesEl.textContent = 'Desde — hasta —';
+        }
+      } catch (_) {}
     } finally {
       state.uploading = false;
       setUploadLoading(false);
@@ -1073,7 +1060,7 @@
   }
 
   function redirectOldCarga() {
-    if (pageView() === 'consulta' && location.hash === '#carga') {
+    if (pageView() === 'consulta') {
       location.replace('carga.html');
       return true;
     }
@@ -1082,7 +1069,6 @@
 
   async function boot() {
     if (redirectOldCarga()) return;
-    window.addEventListener('hashchange', redirectOldCarga);
     state.view = pageView();
     state.datesView = state.view;
     wire();
@@ -1093,17 +1079,22 @@
       state.knownDias = (hist.dias || []).slice();
     }
     try {
-      const saved = sessionStorage.getItem(pageView() === 'local' ? 'qb-local-dni' : 'qb-consulta-dni');
-      const input = $(pageView() === 'local' ? 'localDniInput' : 'dniInput');
-      if (saved && input) input.value = saved;
+      sessionStorage.removeItem('qb-local-dni');
+      sessionStorage.removeItem('qb-consulta-dni');
     } catch (_) {}
+    const dniInput = $(pageView() === 'local' ? 'localDniInput' : 'dniInput');
+    if (dniInput) dniInput.value = '';
     setBloque('all');
     renderMeta(null);
     renderDias();
     tickClock();
     setInterval(tickClock, 30000);
+    if (pageView() === 'local') {
+      state.versionPoll = false;
+      await loadUltimaCarga();
+      return;
+    }
     await pollVersion();
-    await loadUltimaCarga();
     setInterval(() => {
       if (state.versionPoll) pollVersion();
     }, 8000);
