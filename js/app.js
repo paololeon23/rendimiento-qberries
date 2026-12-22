@@ -277,14 +277,6 @@
     renderCalendar();
   }
 
-  function nombreLista(person) {
-    if (!person) return '';
-    const nom = String(person.nombres || '').trim();
-    const ape = String(person.apellidos || '').trim();
-    if (nom || ape) return [nom, ape].filter(Boolean).join(' - ');
-    return person.nombre || '';
-  }
-
   function dnisDeCarga() {
     const hist = H();
     if (!hist || !hist.byDni) return [];
@@ -309,13 +301,14 @@
   }
 
   function paramDe(dni) {
-    return state.paramInfo[dni] || null;
+    const key = canonParamDni(dni) || String(dni || '');
+    return state.paramInfo[key] || state.paramInfo[dni] || null;
   }
 
-  function nombreMasivo(person, dni) {
-    if (person) return nombreLista(person);
+  function nombreReporte(person, dni) {
     const info = paramDe(dni);
-    return (info && info.nombre) || state.paramNombres[dni] || 'No está en la carga';
+    if (info && info.nombre) return info.nombre;
+    return canonParamDni(dni) || String(dni || '').replace(/\D/g, '') || String((person && person.dni) || '');
   }
 
   function canonParamDni(raw) {
@@ -396,7 +389,7 @@
           rows.push({
             fecha: fecha,
             ci: dni,
-            nombre: nombreMasivo(person, dni),
+            nombre: nombreReporte(person, dni),
             cargo: paramFalta.cargo,
             estado: paramFalta.estado,
             huerto: '',
@@ -410,7 +403,7 @@
         rows.push({
           fecha: fecha,
           ci: person.dni || dni,
-          nombre: nombreLista(person) || nombreMasivo(person, dni),
+          nombre: nombreReporte(person, dni),
           cargo: paramOk.cargo,
           estado: paramOk.estado,
           huerto: rec.huerto || '',
@@ -693,7 +686,7 @@
     }
     num.textContent = digits;
     if (person && stats) {
-      title.textContent = stats.nombre || person.nombre || 'Trabajador';
+      title.textContent = nombreReporte(person, dni) || dni;
       meta.textContent =
         fmtNum(stats.jarrasTotal) +
         ' jarras · ' +
@@ -997,7 +990,7 @@
       const param = celdasParametro(dni);
       rows.push({
         ci: (person && person.dni) || dni,
-        nombre: nombreMasivo(person, dni),
+        nombre: nombreReporte(person, dni),
         cargo: param.cargo,
         estado: param.estado,
         huerto: rec ? rec.huerto || '' : '',
@@ -1077,7 +1070,7 @@
           [
             fmtFechaLarga(iso),
             person.dni || dni,
-            nombreLista(person),
+            nombreReporte(person, dni),
             (celdasParametro(dni).cargo || ''),
             (celdasParametro(dni).estado || ''),
             rec.huerto || '',
